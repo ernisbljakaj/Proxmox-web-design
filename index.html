@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="box">
+        <h1>Login</h1>
+
+        <form id="loginForm">
+            <input id="username" type="text" placeholder="Benutzername"
+                   autocomplete="username" required>
+            <input id="password" type="password" placeholder="Passwort"
+                   autocomplete="current-password" required>
+            <button type="submit" id="loginBtn">Anmelden</button>
+        </form>
+
+        <div class="actions">
+            <button type="button" id="testBtn">API testen</button>
+            <button type="button" id="logoutBtn">Abmelden</button>
+        </div>
+
+        <p id="message"></p>
+
+        <h2 class="log-title">Protokoll (Pr&uuml;fung)</h2>
+        <pre id="log"></pre>
+    </div>
+
+    <script src="config.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
