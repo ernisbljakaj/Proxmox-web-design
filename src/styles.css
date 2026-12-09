@@ -39,7 +39,7 @@ select:focus-visible {
   --muted: #686e7d;
   --accent: #615fcd;
 }
-header {
+.app header {
   height: 72px;
   border-bottom: 1px solid var(--border);
   display: flex;
@@ -47,7 +47,7 @@ header {
   justify-content: space-between;
   padding: 0 max(28px, calc((100vw - 1180px) / 2));
 }
-.logo {
+.app .logo {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -55,7 +55,7 @@ header {
   font-weight: 700;
   letter-spacing: -0.5px;
 }
-.logo span {
+.app .logo span {
   width: 33px;
   height: 33px;
   border-radius: 9px;
@@ -94,7 +94,7 @@ header {
   background: var(--border);
   margin: 0 2px;
 }
-.avatar {
+.app .avatar {
   width: 34px;
   height: 34px;
   background: #555498;
@@ -117,7 +117,7 @@ header {
   color: var(--muted);
   margin-top: 4px;
 }
-main {
+.app main {
   max-width: 1180px;
   margin: auto;
   padding: 74px 28px;
@@ -196,7 +196,7 @@ main {
 .search input::placeholder {
   color: var(--muted);
 }
-select {
+.app select {
   height: 40px;
   color: var(--text);
   background: var(--surface);
@@ -365,8 +365,15 @@ select {
 .console-screen p {
   line-height: 1.6;
 }
+.vnc-screen { width: 100%; height: 100%; overflow: hidden; }
+.console-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; background: var(--surface); }
+.console-screen { position: relative; overflow: hidden; }
+.session-loading { min-height: 100vh; display: grid; place-items: center; background: #111216; color: #f4f4f6; }
+.startup-error { position: fixed; bottom: 5px; left: 50%; transform: translateX(-50%); color: #f47c81; background: #20232b; padding: 10px; border-radius: 8px; }
+.api-error { color: #f47c81; background: #f47c8114; border: 1px solid #f47c8155; padding: 12px; border-radius: 8px; margin-top: 20px; }
+.api-error button { background: transparent; border: 0; color: var(--accent); text-decoration: underline; }
 @media (max-width: 760px) {
-  header {
+  .app header {
     padding: 0 18px;
   }
   .profile,
@@ -376,7 +383,7 @@ select {
   .demo {
     font-size: 9px;
   }
-  main {
+  .app main {
     padding: 48px 18px;
   }
   .intro h1 {

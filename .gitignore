@@ -1,3 +1,21 @@
 node_modules/
 dist/
+target/
 *.tsbuildinfo
+*.class
+*.jar
+*.log
+*.zip
+
+# Lokale Konfiguration und Schlüssel; dokumentierte Beispiele bleiben sichtbar.
+.env*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+
+# Originalkopien; die integrierte Anwendung liegt in src/.
+login-ui/
+login-system/

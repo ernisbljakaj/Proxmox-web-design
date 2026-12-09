@@ -1,0 +1,44 @@
+# VirtuDesk: Apache HTTP Server 2.4.47 oder neuer.
+# ServerName und gegebenenfalls Logpfade vor Aktivierung anpassen.
+# Benötigt: mod_proxy, mod_proxy_http, mod_headers, mod_rewrite.
+# Nur für die geschützte Testumgebung: HTTP transportiert Passwörter und
+# Session-Cookies ohne Verschlüsselung.
+
+<VirtualHost *:80>
+    ServerName virtudesktest.example.org
+    DocumentRoot /var/www/virtudesk/
+
+    ProxyRequests Off
+    ProxyPreserveHost On
+    RequestHeader set X-Forwarded-Proto "http"
+
+    # Eine Origin für Browser, Cookie und noVNC. mod_proxy_http übernimmt
+    # normale HTTP-Anfragen und WebSocket-Upgrades auf demselben /api-Pfad.
+    ProxyPass        "/api/" "http://10.5.60.104:8080/api/" upgrade=websocket timeout=3600
+    ProxyPassReverse "/api/" "http://10.5.60.104:8080/api/"
+
+    <Location "/api/">
+        Header always set Cache-Control "no-store"
+        # PM_SESSION wird vom Java-Backend mit HttpOnly; SameSite=Lax; Path=/
+        # gesetzt und hier unverändert an den Browser weitergeleitet.
+    </Location>
+
+    <Directory "/var/www/virtudesk/">
+        Options -Indexes
+        AllowOverride None
+        Require all granted
+    </Directory>
+
+    RewriteEngine On
+    # API-Aufrufe dürfen niemals index.html als Antwort erhalten.
+    RewriteCond %{REQUEST_URI} !^/api(?:/|$)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ /index.html [END]
+
+    ErrorLog ${APACHE_LOG_DIR}/virtudesk-error.log
+    # %U enthält nur den Pfad. %r oder %q würden das kurzlebige VNC-Ticket
+    # aus der WebSocket-Query im Access-Log speichern.
+    LogFormat "%h %l %u %t \"%m %U %H\" %>s %b" virtudesk_no_query
+    CustomLog ${APACHE_LOG_DIR}/virtudesk-access.log virtudesk_no_query
+</VirtualHost>
