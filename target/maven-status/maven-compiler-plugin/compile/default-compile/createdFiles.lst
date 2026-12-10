@@ -35,6 +35,7 @@ com/proxmox/manager/dto/ResizeRequest.class
 com/proxmox/manager/service/NodeService.class
 com/proxmox/manager/service/AuthService$LoginResult.class
 com/proxmox/manager/service/AuthorizationService.class
+com/proxmox/manager/Main$1.class
 com/proxmox/manager/dto/LoginResponse.class
 com/proxmox/manager/repository/SessionRepository.class
 com/proxmox/manager/security/AuthorizationMiddleware.class
