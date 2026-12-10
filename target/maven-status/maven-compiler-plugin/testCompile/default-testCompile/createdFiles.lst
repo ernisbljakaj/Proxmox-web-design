@@ -1,0 +1,7 @@
+com/proxmox/manager/DatabaseIntegrationTest.class
+com/proxmox/manager/VmControllerTest.class
+com/proxmox/manager/ConsoleServiceTest.class
+com/proxmox/manager/ProxmoxApiClientTest.class
+com/proxmox/manager/VmServiceTest.class
+com/proxmox/manager/SessionServiceTest.class
+com/proxmox/manager/AuthServiceTest.class

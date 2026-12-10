@@ -1,0 +1,7 @@
+/home/rpy/syncthing/Docs/projects/PROXMOXBACKEND/Proxmox-web-design/src/test/java/com/proxmox/manager/AuthServiceTest.java
+/home/rpy/syncthing/Docs/projects/PROXMOXBACKEND/Proxmox-web-design/src/test/java/com/proxmox/manager/ConsoleServiceTest.java
+/home/rpy/syncthing/Docs/projects/PROXMOXBACKEND/Proxmox-web-design/src/test/java/com/proxmox/manager/DatabaseIntegrationTest.java
+/home/rpy/syncthing/Docs/projects/PROXMOXBACKEND/Proxmox-web-design/src/test/java/com/proxmox/manager/ProxmoxApiClientTest.java
+/home/rpy/syncthing/Docs/projects/PROXMOXBACKEND/Proxmox-web-design/src/test/java/com/proxmox/manager/SessionServiceTest.java
+/home/rpy/syncthing/Docs/projects/PROXMOXBACKEND/Proxmox-web-design/src/test/java/com/proxmox/manager/VmControllerTest.java
+/home/rpy/syncthing/Docs/projects/PROXMOXBACKEND/Proxmox-web-design/src/test/java/com/proxmox/manager/VmServiceTest.java
