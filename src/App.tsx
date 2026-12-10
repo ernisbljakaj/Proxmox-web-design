@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Cloud,
@@ -9,7 +9,7 @@ import {
   Search,
   Sun,
 } from "lucide-react";
-import { api, ApiError, demoMode, type User, type Vm } from './api'
+import { api, ApiError, demoMode, type User, type Vm, type VmAction } from './api'
 import Login from './Login'
 import Console from './Console'
 
@@ -23,8 +23,12 @@ export default function App() {
   const [machines, setMachines] = useState<Vm[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [confirmAction, setConfirmAction] = useState<{ vm: Vm; action: VmAction } | null>(null);
+  const [busyVm, setBusyVm] = useState<number | null>(null);
+  const generation = useRef(0);
 
-  const unauthorized = useCallback(() => { setUser(null); setSelected(null); setMachines([]); setError('') }, [])
+  const unauthorized = useCallback(() => { generation.current++; setUser(null); setSelected(null); setMachines([]); setError(''); setNotice(''); setConfirmAction(null); setBusyVm(null) }, [])
 
   useEffect(() => {
     let active = true
@@ -34,17 +38,51 @@ export default function App() {
     return () => { active = false }
   }, [])
 
-  const loadVms = useCallback(async () => {
-    setLoading(true); setError('')
+  const loadVms = useCallback(async (silent = false) => {
+    if (!silent) { setLoading(true); setError('') }
     try { setMachines(await api.vms()) }
     catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) { unauthorized(); return }
-      setMachines([])
+      if (!silent) setMachines([])
       setError(cause instanceof Error ? cause.message : 'VMs konnten nicht geladen werden.')
-    } finally { setLoading(false) }
+    } finally { if (!silent) setLoading(false) }
   }, [unauthorized])
 
-  useEffect(() => { if (user) void loadVms() }, [user, loadVms])
+  useEffect(() => {
+    if (!user) return
+    void loadVms()
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible' && busyVm === null) void loadVms(true) }, 15000)
+    return () => window.clearInterval(timer)
+  }, [user, loadVms, busyVm])
+
+  async function runAction() {
+    if (!confirmAction || busyVm !== null) return
+    const { vm, action } = confirmAction
+    const currentGeneration = generation.current
+    setConfirmAction(null); setBusyVm(vm.vmid); setError(''); setNotice('')
+    try {
+      const task = await api.vmAction(vm.vmid, action)
+      let completed = false
+      for (let attempt = 0; attempt < 60; attempt++) {
+        if (currentGeneration !== generation.current) return
+        const result = await api.taskStatus(task.upid)
+        if (result.status === 'stopped') {
+          if (result.exitstatus !== 'OK') throw new Error(result.exitstatus || 'Die VM-Aktion ist fehlgeschlagen.')
+          completed = true
+          break
+        }
+        await new Promise(resolve => window.setTimeout(resolve, 1500))
+      }
+      if (!completed) throw new Error('Die VM-Aktion dauert länger als erwartet. Bitte den Status prüfen.')
+      if (currentGeneration === generation.current) setNotice(`${actionLabel(action)} abgeschlossen: ${vm.name || `VM ${vm.vmid}`}.`)
+    } catch (cause) {
+      if (currentGeneration !== generation.current) return
+      if (cause instanceof ApiError && cause.status === 401) { unauthorized(); return }
+      setError(cause instanceof Error ? cause.message : 'Die VM-Aktion ist fehlgeschlagen.')
+    } finally {
+      if (currentGeneration === generation.current) { await loadVms(true); setBusyVm(null) }
+    }
+  }
 
   async function login(username: string, password: string) {
     const loggedIn = await api.login(username, password)
@@ -108,6 +146,7 @@ export default function App() {
             <p>Wähle eine virtuelle Maschine aus, um dich zu verbinden.</p>
           </div>
           {error && <div className="api-error" role="alert">{error} <button onClick={() => void loadVms()}>Erneut versuchen</button></div>}
+          {notice && <div className="api-notice" role="status">{notice}</div>}
           <div className="toolbar">
             <div className="section-title">
               <LayoutGrid size={17} />
@@ -156,7 +195,7 @@ export default function App() {
                 </div>
                 <button
                   className="open"
-                  disabled={vm.status !== 'running'}
+                  disabled={vm.status !== 'running' || busyVm === vm.vmid}
                   onClick={() => setSelected(vm)}
                 >
                   {vm.status === 'running' ? (
@@ -167,6 +206,14 @@ export default function App() {
                     "Nicht verfügbar"
                   )}
                 </button>
+                <div className="vm-actions">
+                  {vm.status === 'stopped' && <button disabled={busyVm !== null} onClick={() => setConfirmAction({ vm, action: 'start' })}>Starten</button>}
+                  {vm.status === 'running' && <>
+                    <button disabled={busyVm !== null} onClick={() => setConfirmAction({ vm, action: 'shutdown' })}>Herunterfahren</button>
+                    <button disabled={busyVm !== null} onClick={() => setConfirmAction({ vm, action: 'reboot' })}>Neustarten</button>
+                  </>}
+                  {busyVm === vm.vmid && <span role="status">Aktion läuft …</span>}
+                </div>
               </article>
             ))}
           </div>
@@ -186,8 +233,16 @@ export default function App() {
             </div>
           )}
           {demoMode && <div className="footnote"><span className="dot" /> Demo-Daten · Es wird keine Verbindung zu Proxmox hergestellt.</div>}
+          {confirmAction && <div className="dialog-backdrop"><div className="action-dialog" role="dialog" aria-modal="true" aria-labelledby="action-title">
+            <h2 id="action-title">{actionLabel(confirmAction.action)} bestätigen</h2>
+            <p>{confirmAction.vm.name || `VM ${confirmAction.vm.vmid}`} wird {actionDescription(confirmAction.action)}.</p>
+            <div><button onClick={() => setConfirmAction(null)}>Abbrechen</button><button onClick={() => void runAction()}>Bestätigen</button></div>
+          </div></div>}
         </main>
       )}
     </div>
   );
 }
+
+function actionLabel(action: VmAction) { return { start: 'Starten', shutdown: 'Herunterfahren', reboot: 'Neustarten' }[action] }
+function actionDescription(action: VmAction) { return { start: 'gestartet', shutdown: 'heruntergefahren', reboot: 'neu gestartet' }[action] }

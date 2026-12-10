@@ -23,10 +23,8 @@ Proxmox tokens yourself. The backend never writes credentials. One token per use
 (`proxmox_tokens.user_id` is UNIQUE).
 
 Supported `password_hash` formats:
-- bcrypt: `$2a$` / `$2b$` / `$2y$` (pure-Java verification, no JNA/libcrypt)
-- `pbkdf2-sha256$<iterations>$<saltBase64>$<hashBase64>`
+- yescrypt
 
-Generate a bcrypt hash (example): `htpasswd -bnBC 12 "" 'yourpassword' | tr -d ':\n'`
 
 ## Configuration (.env)
 | Key | Meaning |

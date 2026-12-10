@@ -1,6 +1,9 @@
 export type User = { id: number; username: string; role: string; expiresAt: string | null }
 export type Vm = { vmid: number; node: string; name?: string; status: string; tags?: string; maxmem?: number; mem?: number; cpu?: number }
 export type ConsoleTicket = { node: string; vmid: number; port: number; ticket: string; password: string; wsUrl: string }
+export type VmAction = 'start' | 'shutdown' | 'reboot'
+export type VmTask = { vmid: number; action: VmAction; upid: string }
+export type TaskStatus = { status: string; exitstatus?: string }
 
 // Vite replaces DEV with false in production builds, so demo data cannot be enabled there.
 export const demoMode = import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE === 'true'
@@ -40,6 +43,7 @@ const demoVms: Vm[] = [
 ]
 let demoLoggedIn = false
 let demoUsername = demoUser.username
+const demoMachines = demoVms.map(vm => ({ ...vm }))
 
 export const api = {
   async login(username: string, password: string): Promise<User> {
@@ -63,8 +67,23 @@ export const api = {
     await request<{ loggedOut: boolean }>('/auth/logout', { method: 'POST' })
   },
   async vms(): Promise<Vm[]> {
-    if (demoMode) return demoVms
+    if (demoMode) return demoMachines.map(vm => ({ ...vm }))
     return request<Vm[]>('/proxmox/vms')
+  },
+  async vmAction(vmid: number, action: VmAction): Promise<VmTask> {
+    if (demoMode) {
+      const vm = demoMachines.find(item => item.vmid === vmid)
+      if (!vm) throw new ApiError(404, 'NOT_FOUND', 'VM nicht gefunden.')
+      vm.status = action === 'start' ? 'running' : action === 'shutdown' ? 'stopped' : 'running'
+      return { vmid, action, upid: `UPID:${vm.node}:demo` }
+    }
+    return request<VmTask>(`/proxmox/vms/${vmid}/${action}`, { method: 'POST' })
+  },
+  async taskStatus(upid: string): Promise<TaskStatus> {
+    if (demoMode) return { status: 'stopped', exitstatus: 'OK' }
+    const node = upid.split(':')[1]
+    if (!node || !/^[A-Za-z0-9._-]+$/.test(node)) throw new ApiError(0, 'INVALID_TASK', 'Ungültige Task-ID des Backends.')
+    return request<TaskStatus>(`/proxmox/nodes/${encodeURIComponent(node)}/tasks/${encodeURIComponent(upid)}/status`)
   },
   async console(vmid: number): Promise<ConsoleTicket> {
     return request<ConsoleTicket>(`/proxmox/vms/${vmid}/console`, { method: 'POST' })

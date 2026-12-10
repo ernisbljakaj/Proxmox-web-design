@@ -372,6 +372,16 @@ select:focus-visible {
 .startup-error { position: fixed; bottom: 5px; left: 50%; transform: translateX(-50%); color: #f47c81; background: #20232b; padding: 10px; border-radius: 8px; }
 .api-error { color: #f47c81; background: #f47c8114; border: 1px solid #f47c8155; padding: 12px; border-radius: 8px; margin-top: 20px; }
 .api-error button { background: transparent; border: 0; color: var(--accent); text-decoration: underline; }
+.api-notice { color: #4ecb9b; margin-top: 20px; }
+.vm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+.vm-actions button, .action-dialog button { border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; background: var(--surface); color: var(--text); cursor: pointer; }
+.vm-actions button:disabled { opacity: .5; cursor: wait; }
+.vm-actions span { font-size: 12px; color: var(--muted); }
+.dialog-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: #0009; padding: 20px; }
+.action-dialog { width: min(100%, 420px); padding: 24px; border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: 0 20px 60px #0006; }
+.action-dialog h2 { margin-top: 0; }
+.action-dialog > div { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.action-dialog > div button:last-child { background: var(--accent); color: #fff; border-color: var(--accent); }
 @media (max-width: 760px) {
   .app header {
     padding: 0 18px;

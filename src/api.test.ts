@@ -30,4 +30,28 @@ describe('API-Client', () => {
     expect((await api.vms()).length).toBe(3)
     expect(fetch).not.toHaveBeenCalled()
   })
+
+  it('ruft nur vorhandene VM-Aktion und Task-Status-Routen auf', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'false')
+    const upid = 'UPID:pve1:00000001:00000002:00000003:qmstart:104:user@pve!token:'
+    const fetch = vi.fn().mockResolvedValueOnce({ ok: true, status: 202, json: async () => ({ success: true, data: { vmid: 104, action: 'start', upid } }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ success: true, data: { status: 'stopped', exitstatus: 'OK' } }) })
+    vi.stubGlobal('fetch', fetch)
+    const { api } = await import('./api')
+    expect((await api.vmAction(104, 'start')).upid).toBe(upid)
+    expect((await api.taskStatus(upid)).exitstatus).toBe('OK')
+    expect(fetch.mock.calls[0][0]).toBe('/api/proxmox/vms/104/start')
+    expect(fetch.mock.calls[1][0]).toBe(`/api/proxmox/nodes/pve1/tasks/${encodeURIComponent(upid)}/status`)
+  })
+
+  it('aktualisiert im Demo-Modus den VM-Status ohne Netzwerk', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true')
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const { api } = await import('./api')
+    const task = await api.vmAction(121, 'start')
+    expect((await api.taskStatus(task.upid)).exitstatus).toBe('OK')
+    expect((await api.vms()).find(vm => vm.vmid === 121)?.status).toBe('running')
+    expect(fetch).not.toHaveBeenCalled()
+  })
 })

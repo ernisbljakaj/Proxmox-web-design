@@ -19,8 +19,10 @@ Die ursprüngliche Login-Oberfläche hatte eine „Proxmox-Benutzer-ID“ und ei
 ## Funktionen und Grenzen
 
 - `GET /api/auth/me` stellt die Session beim Laden wieder her; `POST /api/auth/login` und `/api/auth/logout` melden an beziehungsweise ab.
-- `GET /api/proxmox/vms` lädt die sichtbaren VMs. Die Oberfläche zeigt keine Verwaltungsaktionen.
+- `GET /api/proxmox/vms` lädt die sichtbaren VMs. Die Liste aktualisiert sich im sichtbaren Tab alle 15 Sekunden.
+- Je nach Status zeigt die Oberfläche Starten, Herunterfahren und Neustarten. Vor dem Aufruf ist eine Bestätigung nötig. Das Frontend verfolgt die Task-ID, meldet Fehler und lädt danach die VM-Liste neu. Im Demo-Modus werden die Aktionen nur lokal simuliert.
 - Bei laufenden VMs holt `POST /api/proxmox/vms/{vmid}/console` ein kurzlebiges VNC-Ticket; noVNC öffnet den WebSocket sofort über dieselbe Origin. Ticket und VNC-Passwort werden nicht dauerhaft gespeichert.
-- Die tatsächliche Berechtigung muss über die Proxmox-Tokens und Backend-Regeln durchgesetzt werden. Die vorhandenen Backend-Verwaltungsrouten sind weiterhin ein separates, offenes Thema.
+- Die tatsächliche Schreibberechtigung erzwingt Proxmox anhand des benutzerspezifischen Tokens. Das Backend hat keine zusätzliche Rollenprüfung für VM-Aktionen; die Oberfläche kann Schreibrechte nicht vorab ermitteln. Weitere Backend-Verwaltungsrouten sind nicht Teil dieser Oberfläche.
+- Der kopierte Backend-Stand verwendet JNA/`libcrypt` zur Passwortprüfung. Sein HTTP-Client akzeptiert derzeit jedes Proxmox-TLS-Zertifikat. Das muss der Backend-Eigentümer vor Produktiveinsatz beurteilen; die Kopie hier wurde nicht eigenständig verändert.
 
 Prüfungen: `npm run lint`, `npx tsc --noEmit`, `npm run build`.

@@ -24,12 +24,14 @@ Dieses Paket enthält `dist/` (fertige Browser-Dateien), `apache/virtudesk.conf.
 2. Ohne Anmeldung muss `http://<Test-Host>/api/auth/me` eine **401-JSON-Antwort** liefern, keine `index.html`.
 3. Mit einem freigegebenen Testkonto anmelden. In den Browser-Entwicklertools prüfen, dass `PM_SESSION` als `HttpOnly` und `SameSite=Lax` erscheint. Apache verändert das Cookie nicht und fügt kein `Secure` hinzu. Keine Cookie-Werte in Tickets oder Screenshots teilen.
 4. Die VM-Liste laden. Für eine laufende Test-VM die Konsole öffnen: Der WebSocket muss unter `ws://<Test-Host>/api/proxmox/vms/.../console/ws` erfolgreich upgraden. Die Ticket-URL nicht in Logs oder Screenshots kopieren.
-5. Einen unbekannten Frontend-Pfad aufrufen: Die Anwendung sollte `index.html` erhalten. Ein unbekannter `/api/...`-Pfad muss dagegen eine Backend-Antwort oder einen API-Fehler liefern.
+5. Mit einem ausdrücklich freigegebenen Testkonto die sichtbaren Start-, Shutdown- und Reboot-Aktionen prüfen. Das Frontend zeigt vorher einen Bestätigungsdialog und aktualisiert die VM-Liste nach Task-Ende. Ohne passende Proxmox-Tokenrechte muss der Backend-Aufruf mit 403 scheitern.
+6. Einen unbekannten Frontend-Pfad aufrufen: Die Anwendung sollte `index.html` erhalten. Ein unbekannter `/api/...`-Pfad muss dagegen eine Backend-Antwort oder einen API-Fehler liefern.
 
 ## Hinweise
 
 - **Nur für die geschützte Testumgebung:** Über HTTP sind Login-Passwort und Session-Cookie auf dem Transportweg nicht verschlüsselt. Den Testserver nicht öffentlich zugänglich machen und keine produktiven Zugangsdaten verwenden.
-- Die Oberfläche bietet keine VM-Verwaltung. Bestehende Verwaltungsrouten des Backends müssen separat serverseitig gesperrt oder durch passende Tokenrechte begrenzt werden.
+- Die Oberfläche bietet Start, Shutdown und Reboot. Das Backend prüft die Session und verwendet den Proxmox-Token des Benutzers; es hat keine gesonderte Rollenfreigabe für VM-Aktionen. Die Proxmox-Tokenrechte müssen Schreibzugriffe einschränken. Weitere Verwaltungsrouten des Backends sind ebenfalls über Tokenrechte zu begrenzen.
+- Der kopierte Backend-Stand verwendet einen TLS-Kontext ohne Zertifikatsprüfung für die Proxmox-REST-Verbindung. Das ist ein offener Sicherheitsaspekt für den Backend-Eigentümer, keine Apache-Einstellung.
 - Das Access-Log der Vorlage protokolliert bewusst keine Query-Parameter, weil die noVNC-WebSocket-Adresse ein kurzlebiges Ticket enthält. Dieses Logformat bei Anpassungen beibehalten.
 - Der Produktions-Build deaktiviert Demo-Daten auch dann, wenn beim Bauen `VITE_DEMO_MODE=true` gesetzt wäre. Backend-Ausfälle werden als Fehler angezeigt.
 - Das Vite-Proxy-Setup gilt nur für lokale Entwicklung; Apache übernimmt im Betrieb den Reverse Proxy für HTTP und WebSocket.

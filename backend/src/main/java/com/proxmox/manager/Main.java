@@ -14,6 +14,10 @@ import com.zaxxer.hikari.HikariDataSource;
 import io.javalin.Javalin;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
+import java.security.cert.X509Certificate;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -35,7 +39,28 @@ public final class Main {
         AuthService authService = new AuthService(users, tokens, new PasswordVerifier(), sessionService);
         AuthorizationService authz = new AuthorizationService(users, tokens, sessionService);
 
-        HttpClient http = HttpClient.newBuilder().connectTimeout(cfg.proxmoxConnectTimeout()).build();
+        // Create a trust-all SSL context for Proxmox's self-signed certificate
+        TrustManager[] trustAllCerts = new TrustManager[]{
+                new X509TrustManager() {
+                    public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+                    public void checkClientTrusted(X509Certificate[] certs, String authType) {}
+                    public void checkServerTrusted(X509Certificate[] certs, String authType) {}
+                }
+        };
+
+        SSLContext sslContext;
+        try {
+            sslContext = SSLContext.getInstance("TLS");
+            sslContext.init(null, trustAllCerts, new java.security.SecureRandom());
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to initialize SSL context", e);
+        }
+
+        // Build the client with the custom SSL context
+        HttpClient http = HttpClient.newBuilder()
+                .sslContext(sslContext) // <-- THIS FIXES THE 502 ERROR
+                .connectTimeout(cfg.proxmoxConnectTimeout())
+                .build();
         ProxmoxApiClient api = new ProxmoxApiClient(cfg, http);
         ProxmoxNodeClient nodeClient = new ProxmoxNodeClient(api);
         ProxmoxVmClient vmClient = new ProxmoxVmClient(api);

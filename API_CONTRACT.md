@@ -1,6 +1,6 @@
-You're right — the frontend only talks to *your backend*. Here's the contract purely from the frontend's perspective, with no Proxmox internals.
+# API-Vertrag – Backend `origin/Backend-Proxmox-Website` (`ebc3044`)
 
----
+Die Angaben basieren auf den tatsächlich registrierten Routen in `backend/src/main/java/com/proxmox/manager/Main.java` und den Controllern. Das Frontend verwendet aktuell Auth, VM-Liste, Lifecycle, Task-Status und Konsole.
 
 ## Conventions
 
@@ -11,8 +11,14 @@ You're right — the frontend only talks to *your backend*. Here's the contract 
   { "success": true,  "data": … }
   { "success": false, "error": { "code": "…", "message": "…" } }
   ```
-- **Async ops** return `202` with a task id (`upid`). Poll until done.
+- **Asynchrone Aktionen** liefern `202` und `upid`; VM-Erstellung liefert `201` und `upid`. Polling bis zum Task-Ende.
 - **401** = session gone → show login. **403** = not allowed. **404** = doesn't exist or not yours. **422** = validation. **502/504** = backend can't reach infra.
+
+## Berechtigungen und Grenzen
+
+Alle VM-Routen prüfen die Session und benutzen den zum angemeldeten Benutzer hinterlegten Proxmox-Token. VM-ID-Routen lösen den Node über die mit diesem Token sichtbare Cluster-Liste auf; unsichtbare VMs ergeben 404. Die VM-Aktionsrouten haben **keine zusätzliche Rollenprüfung** im Backend. Proxmox muss jede Aktion anhand der Rechte dieses Tokens serverseitig erlauben oder mit 403 ablehnen. Die Oberfläche kann verfügbare Aktionen nur nach VM-Status anzeigen, nicht nach Tokenrechten. Ein durchgängig abgesicherter Schreibrechte-Nachweis braucht einen passenden Proxmox-Testtoken und eine Prüfung gegen eine Testumgebung.
+
+Der neue Backend-Stand verwendet JNA/`libcrypt` zur Passwortprüfung (README nennt yescrypt). Die TLS-Änderung in `Main.java` akzeptiert derzeit sämtliche Zertifikate der Proxmox-REST-Verbindung; das ist vor einem produktiven Einsatz mit dem Backend-Eigentümer zu klären. `backend/` ist eine unveränderte Kopie seines Quellstands.
 
 ---
 
@@ -50,7 +56,7 @@ You're right — the frontend only talks to *your backend*. Here's the contract 
 |--------|------|-----------------|-------|
 | GET | `/api/proxmox/vms` | Array of `{ vmid, node, name, status, maxmem, maxdisk, mem, cpu, uptime, tags, template, … }` | **Main fleet table source.** Already filtered to what this user can see. `cpu` is 0–1 fraction; sizes in bytes |
 | GET | `/api/proxmox/nodes/{node}/vms` | Same shape, scoped to one node | |
-| GET | `/api/proxmox/vms/{vmid}` | Config object (see below) | Node auto-resolved |
+| GET | `/api/proxmox/vms/{vmid}` | Config object (see below) | Identisch zu `/config`; Node auto-resolved |
 | GET | `/api/proxmox/vms/{vmid}/status` | `{ status, cpu, mem, maxmem, disk, maxdisk, uptime, name, … }` | Runtime state |
 | GET | `/api/proxmox/vms/{vmid}/config` | Flat key/value map: `{ name, memory, cores, sockets, ostype, scsihw, scsi0, net0, boot, description, tags, … }` | Values are strings/numbers as-is |
 
@@ -125,7 +131,7 @@ Every async op returns a `upid`. The **node is the 2nd colon-separated segment**
 | GET | `/api/proxmox/nodes/{node}/tasks/{upid}/status` | `{ status: "running"\|"stopped", exitstatus: "OK"\|"ERROR: …", upid, node, type, id, user, starttime, … }` |
 | GET | `/api/proxmox/nodes/{node}/tasks/{upid}/log?start=0&limit=50` | `[{ n, t }, …]` (line number + text). Paginate with `start` |
 
-Poll status every ~1.5 s until `status === "stopped"`, then check `exitstatus === "OK"`. Toast success/failure, refresh affected VM.
+Poll status every ~1.5 s until `status === "stopped"`, then check `exitstatus === "OK"`. Das Frontend beendet sein Polling nach 90 s mit einem Hinweis und lädt die VM-Liste neu; diese wird zusätzlich alle 15 s aktualisiert, solange der Tab sichtbar ist.
 
 ---
 
@@ -162,17 +168,6 @@ rfb.scaleViewport = true;
 
 ---
 
-## Frontend implementation checklist
+## Nicht in der Oberfläche verwendete Routen
 
-1. Login / logout / session restore (`me` on boot, global 401 → login)
-2. Fleet table from `GET /api/proxmox/vms` + search/filter/sort + auto-refresh
-3. Node overview from `GET /api/proxmox/nodes`
-4. VM detail drawer/page (status + config)
-5. Lifecycle buttons → POST action → track upid → poll → toast + refresh
-6. Create / clone / migrate / resize / config-edit / delete forms with 422 error display
-7. Task monitor (polling + log viewer)
-8. Console: ticket call → noVNC WS with returned `password`
-9. Admin-only users list (role-gated)
-10. Global error handler mapping `error.code` + status to UI feedback
-
-That's the entire surface. Nothing else exists.
+Die Backend-Routen für Nodes, Benutzerverwaltung (Adminrolle), VM-Erstellung, Löschen, Klonen, Konfigurationsänderung, Resize, Migration und Task-Log sind vorhanden, aber in dieser auf Login, VM-Übersicht und Konsole beschränkten Oberfläche nicht angeboten.

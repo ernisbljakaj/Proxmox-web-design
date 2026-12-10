@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import type { User, Vm } from './api'
 
 const mocked = vi.hoisted(() => ({
-  me: vi.fn(), login: vi.fn(), logout: vi.fn(), vms: vi.fn(),
+  me: vi.fn(), login: vi.fn(), logout: vi.fn(), vms: vi.fn(), vmAction: vi.fn(), taskStatus: vi.fn(),
 }))
 vi.mock('./api', async importOriginal => {
   const real = await importOriginal<typeof import('./api')>()
@@ -18,7 +18,7 @@ import { ApiError } from './api'
 const user: User = { id: 7, username: 'test.user', role: 'user', expiresAt: null }
 const vms: Vm[] = [{ vmid: 104, node: 'pve1', name: 'Test-VM', status: 'running' }]
 
-beforeEach(() => { vi.clearAllMocks(); mocked.vms.mockResolvedValue(vms); mocked.logout.mockResolvedValue(undefined) })
+beforeEach(() => { vi.clearAllMocks(); mocked.vms.mockResolvedValue(vms); mocked.logout.mockResolvedValue(undefined); mocked.vmAction.mockResolvedValue({ vmid: 104, action: 'shutdown', upid: 'UPID:pve1:test' }); mocked.taskStatus.mockResolvedValue({ status: 'stopped', exitstatus: 'OK' }) })
 afterEach(cleanup)
 
 describe('gemeinsame Anwendung', () => {
@@ -50,5 +50,29 @@ describe('gemeinsame Anwendung', () => {
     expect(await screen.findByText('Das Backend ist nicht erreichbar.')).toBeTruthy()
     expect(screen.queryByText('Test-VM')).toBeNull()
     expect(mocked.vms).not.toHaveBeenCalled()
+  })
+
+  it('bestätigt Shutdown und aktualisiert danach die VM-Liste', async () => {
+    mocked.me.mockResolvedValue(user)
+    mocked.vms.mockResolvedValueOnce(vms).mockResolvedValue([{ ...vms[0], status: 'stopped' }])
+    render(<App />)
+    expect(await screen.findByText('Test-VM')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Herunterfahren' }))
+    expect(mocked.vmAction).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Bestätigen' }))
+    await waitFor(() => expect(mocked.vmAction).toHaveBeenCalledWith(104, 'shutdown'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Starten' })).toBeTruthy())
+    expect(mocked.taskStatus).toHaveBeenCalledWith('UPID:pve1:test')
+  })
+
+  it('zeigt eine serverseitige Ablehnung der VM-Aktion an', async () => {
+    mocked.me.mockResolvedValue(user)
+    mocked.vmAction.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Keine Berechtigung'))
+    render(<App />)
+    expect(await screen.findByText('Test-VM')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Herunterfahren' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Bestätigen' }))
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('Keine Berechtigung'))
+    expect(mocked.taskStatus).not.toHaveBeenCalled()
   })
 })
