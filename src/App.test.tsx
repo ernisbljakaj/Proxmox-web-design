@@ -54,16 +54,22 @@ describe('gemeinsame Anwendung', () => {
     expect(mocked.vms).not.toHaveBeenCalled()
   })
 
-  it('bestätigt Shutdown und aktualisiert danach die VM-Liste', async () => {
+  it.each([
+    ['start', 'Starten', 'stopped', 'running'],
+    ['shutdown', 'Herunterfahren', 'running', 'stopped'],
+    ['reboot', 'Neustarten', 'running', 'running'],
+  ])('bestätigt %s und aktualisiert danach die VM-Liste', async (action, label, before, after) => {
     mocked.me.mockResolvedValue(user)
-    mocked.vms.mockResolvedValueOnce(vms).mockResolvedValue([{ ...vms[0], status: 'stopped' }])
+    mocked.vms.mockResolvedValueOnce([{ ...vms[0], status: before }]).mockResolvedValue([{ ...vms[0], status: after }])
+    mocked.vmAction.mockResolvedValue({ vmid: 104, action, upid: 'UPID:pve1:test' })
     render(<App />)
     expect(await screen.findByText('Test-VM')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Herunterfahren' }))
+    fireEvent.click(screen.getByRole('button', { name: label }))
     expect(mocked.vmAction).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Bestätigen' }))
-    await waitFor(() => expect(mocked.vmAction).toHaveBeenCalledWith(104, 'shutdown'))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Starten' })).toBeTruthy())
+    await waitFor(() => expect(mocked.vmAction).toHaveBeenCalledWith(104, action))
+    await screen.findByText(`${label} abgeschlossen: Test-VM.`)
+    expect(screen.getByRole('button', { name: after === 'stopped' ? 'Starten' : 'Herunterfahren' })).toBeTruthy()
     expect(mocked.vms).toHaveBeenCalledTimes(2)
     expect(mocked.taskStatus).toHaveBeenCalledWith('UPID:pve1:test')
   })

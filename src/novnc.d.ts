@@ -1,9 +1,15 @@
 declare module '@novnc/novnc' {
-  export default class RFB {
+  export default class RFB extends EventTarget {
     constructor(container: HTMLElement, url: string, options?: { credentials?: { password?: string } })
     scaleViewport: boolean
     resizeSession: boolean
-    addEventListener(event: 'connect' | 'disconnect' | 'securityfailure', listener: () => void): void
+    viewOnly: boolean
+    qualityLevel: number
+    compressionLevel: number
+    focus(): void
+    sendKey(keysym: number, code: string, down?: boolean): void
+    sendCtrlAltDel(): void
+    clipboardPasteFrom(text: string): void
     disconnect(): void
   }
 }
