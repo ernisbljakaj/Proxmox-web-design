@@ -1,37 +1,55 @@
-# VirtuDesk auf Apache bereitstellen
+# VirtuDesk auf dem Schulserver
 
-Dieses Paket enthält `dist/` (fertige Browser-Dateien), `apache/virtudesk.conf.template` und diese Anleitung. Auf dem Apache-Server sind **weder Node.js noch npm** nötig. Die Dateien wurden lokal gebaut. Die Browser-Anwendung verwendet dieselbe HTTP-Origin für `/api` und den noVNC-WebSocket; sie verbindet sich nicht direkt mit `10.5.60.104:8080`.
+Das Archiv `virtudesk-schule.zip` enthält den gebauten Browser-Client, die frisch aus Backend-Commit `04fd415` gebaute Java-Anwendung, das Referenzschema, die Apache-Vorlage und diese Anleitung. Die beiden vorgeschlagenen Backend-Patches sind separate Freigabeunterlagen. Die JAR entspricht dem Originalstand. Im vollständigen Testlauf bestehen 36 von 38 Tests. Neben dem unten beschriebenen Sitzungsablauf scheitert ein Test für eine nicht erreichbare DB bereits beim Aufbau seines Hikari-Testpools.
 
-## Voraussetzungen
+## Ports und Voraussetzungen
 
-- Apache HTTP Server **2.4.47 oder neuer** mit `mod_proxy`, `mod_proxy_http`, `mod_headers` und `mod_rewrite`. `mod_proxy_http` übernimmt auch das WebSocket-Upgrade. Auf Debian/Ubuntu: `sudo a2enmod proxy proxy_http headers rewrite`.
-- Die [Apache-Dokumentation zum Proxy-Upgrade](https://httpd.apache.org/docs/2.4/mod/mod_proxy.html#protocol-upgrade) beschreibt `upgrade=websocket`.
-- Der Hostname in `ServerName` muss zum Testserver passen. Ein SSL-Zertifikat ist für diese HTTP-Konfiguration nicht erforderlich.
-- Apache muss `10.5.60.104:8080` erreichen können. Browser- und Backend-Verbindungen laufen unverschlüsselt; Zugriff auf das geschützte Testnetz begrenzen.
-- Das Java-Backend, seine Datenbank und die Proxmox-Zuordnung müssen separat betriebsbereit sein. Diese Anleitung verändert sie nicht.
+| Verbindung | Adresse auf dem Schulserver |
+|---|---|
+| Browser → Apache, UI, REST und WS | `http://10.5.60.104:8080/` |
+| Apache → Java, REST und WS | `127.0.0.1:8081` |
+| Java → Proxmox | Vorhandener Proxmox-Host, gewöhnlich HTTPS/WSS auf 8006 |
+| Java → MariaDB | Vorhandene Schuldatenbank, gewöhnlich Port 3306 |
 
-## Installation
+Die Vorlage setzt Apache und Java auf derselben Maschine voraus. Apache 2.4.47+ übernimmt das WebSocket-Upgrade mit `mod_proxy_http`. Java registriert keine statischen Dateien. Zugangsdaten gehören ausschliesslich in die serverseitige Konfiguration. Java 25, eine mit dem vorhandenen Passwort-Hash kompatible Linux-libcrypt und eine erreichbare MariaDB sind erforderlich. Auf dem Zielserver genügen die gebauten Dateien.
 
-1. ZIP auf den Apache-Server übertragen und entpacken: `unzip virtudesk-apache.zip -d /tmp/virtudesk-release`.
-2. Dateien aus `dist/` nach `/var/www/virtudesk/` kopieren. Dort muss **`index.html` direkt liegen**, nicht noch einmal in einem Unterordner `dist`.
-3. `apache/virtudesk.conf.template` als Vorlage für einen lokalen VirtualHost verwenden. `ServerName` und gegebenenfalls `${APACHE_LOG_DIR}` an die Apache-Installation anpassen. `DocumentRoot` ist `/var/www/virtudesk/`; der Backend-Proxy zeigt bereits auf `http://10.5.60.104:8080/api/`.
-4. Benötigte Module aktivieren und die Site in Apache einbinden. Unter Debian/Ubuntu liegt die bearbeitete Konfiguration typischerweise unter `/etc/apache2/sites-available/`; danach `sudo a2ensite <dateiname>.conf`.
-5. Mit `sudo apache2ctl configtest` die Konfiguration prüfen und Apache erst nach erfolgreichem Test mit `sudo systemctl reload apache2` neu laden. Auf anderen Distributionen heißen die Befehle gegebenenfalls `httpd -t` und `systemctl reload httpd`.
+## Dateien installieren (Debian/Ubuntu, nach Freigabe)
 
-## Funktionsprüfung nach der Bereitstellung
+1. ZIP in ein neues Verzeichnis entpacken. Vorhandene JAR, Webroot, Apache-Konfiguration und lokale Backend-Konfiguration für einen Rollback sichern. Den bisherigen Dienst auf Port 8080 vor der Portumstellung kontrolliert beenden. Den Dienstnamen der bestehenden Installation verwenden.
+2. `backend/proxmox-manager-backend.jar` nach `/opt/virtudesk/proxmox-manager-backend.jar` kopieren. `dist/index.html` und den kompletten Ordner `dist/assets/` zusammen unter `/var/www/virtudesk/` bereitstellen. Die Startdatei liegt dann direkt in `/var/www/virtudesk/index.html`. Das dynamisch geladene Asset `rfb-*.js` wird beim Öffnen der Konsole benötigt.
+3. Im Arbeitsverzeichnis `/opt/virtudesk/` die vorhandene Java-`.env` mit den DB- und Proxmox-Werten des Servers bereitstellen. Leserechte auf das Dienstkonto beschränken. Alternativ dieselben Schlüssel über die Dienstumgebung setzen. Folgende Werte im aktiven Konfigurationsmedium setzen:
 
-1. `http://<Test-Host>/` lädt die Login-Seite ohne Demo-Badge auf Port 80.
-2. Ohne Anmeldung muss `http://<Test-Host>/api/auth/me` eine **401-JSON-Antwort** liefern, keine `index.html`.
-3. Mit einem freigegebenen Testkonto anmelden. In den Browser-Entwicklertools prüfen, dass `PM_SESSION` als `HttpOnly` und `SameSite=Lax` erscheint. Apache verändert das Cookie nicht und fügt kein `Secure` hinzu. Keine Cookie-Werte in Tickets oder Screenshots teilen.
-4. Die VM-Liste laden. Für eine laufende Test-VM die Konsole öffnen: Der WebSocket muss unter `ws://<Test-Host>/api/proxmox/vms/.../console/ws` erfolgreich upgraden. Die Ticket-URL nicht in Logs oder Screenshots kopieren.
-5. Mit einem ausdrücklich freigegebenen Testkonto die sichtbaren Start-, Shutdown- und Reboot-Aktionen prüfen. Das Frontend zeigt vorher einen Bestätigungsdialog und aktualisiert die VM-Liste nach Task-Ende. Ohne passende Proxmox-Tokenrechte muss der Backend-Aufruf mit 403 scheitern.
-6. Einen unbekannten Frontend-Pfad aufrufen: Die Anwendung sollte `index.html` erhalten. Ein unbekannter `/api/...`-Pfad muss dagegen eine Backend-Antwort oder einen API-Fehler liefern.
+   ```dotenv
+   APP_HOST=127.0.0.1
+   APP_PORT=8081
+   ```
 
-## Hinweise
+   Die weiteren Schlüssel sind `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `PROXMOX_HOST`, `PROXMOX_PORT`, `PROXMOX_SCHEME` und optional `SESSION_TIMEOUT_MINUTES` (Standard 60). Die Browser-Adresse hat keinen Einfluss auf `PROXMOX_SCHEME`. Für eine bestehende DB die Tabellen `users`, `proxmox_tokens` und `sessions` mit `backend/schema.sql` vergleichen. Das Schema ist für eine Neuinstallation beigefügt. Jedem freigegebenen VirtuDesk-Benutzer muss bereits ein eigener Proxmox-Token zugeordnet sein.
+4. Java als Dienstkonto aus dem Verzeichnis der `.env` starten. Für einen bestehenden Dienst dieselben Werte als Arbeitsverzeichnis und Startkommando übernehmen.
 
-- **Nur für die geschützte Testumgebung:** Über HTTP sind Login-Passwort und Session-Cookie auf dem Transportweg nicht verschlüsselt. Den Testserver nicht öffentlich zugänglich machen und keine produktiven Zugangsdaten verwenden.
-- Die Oberfläche bietet Start, Shutdown und Reboot. Das Backend prüft die Session und verwendet den Proxmox-Token des Benutzers; es hat keine gesonderte Rollenfreigabe für VM-Aktionen. Die Proxmox-Tokenrechte müssen Schreibzugriffe einschränken. Weitere Verwaltungsrouten des Backends sind ebenfalls über Tokenrechte zu begrenzen.
-- Der kopierte Backend-Stand verwendet einen TLS-Kontext ohne Zertifikatsprüfung für die Proxmox-REST-Verbindung. Das ist ein offener Sicherheitsaspekt für den Backend-Eigentümer, keine Apache-Einstellung.
-- Das Access-Log der Vorlage protokolliert bewusst keine Query-Parameter, weil die noVNC-WebSocket-Adresse ein kurzlebiges Ticket enthält. Dieses Logformat bei Anpassungen beibehalten.
-- Der Produktions-Build deaktiviert Demo-Daten auch dann, wenn beim Bauen `VITE_DEMO_MODE=true` gesetzt wäre. Backend-Ausfälle werden als Fehler angezeigt.
-- Das Vite-Proxy-Setup gilt nur für lokale Entwicklung; Apache übernimmt im Betrieb den Reverse Proxy für HTTP und WebSocket.
+   ```sh
+   cd /opt/virtudesk
+   java -jar proxmox-manager-backend.jar
+   ```
+
+5. `apache/virtudesk.conf.template` als `/etc/apache2/sites-available/virtudesk.conf` ablegen. In `/etc/apache2/ports.conf` einmal `Listen 8080` konfigurieren. Vorhandene Listen-Direktiven und andere VirtualHosts auf diesem Port prüfen. Module und Site aktivieren:
+
+   ```sh
+   sudo a2enmod proxy proxy_http headers rewrite
+   sudo a2ensite virtudesk.conf
+   sudo apache2ctl configtest && sudo systemctl reload apache2
+   ```
+
+6. `http://10.5.60.104:8080/` im Browser öffnen. `GET /api/auth/me` liefert vor der Anmeldung 401, nach Anmeldung 200. Beim Öffnen einer bereits laufenden VM folgen ein Ticket-POST und ein WS-Upgrade. In Firefox unter Netzwerk zuerst HTTP-Status, dann Close-Code und Zeitpunkt prüfen. Ein 101 bestätigt den ersten Hop. Der erste binäre RFB-Gruss bestätigt zusätzlich den Datenfluss vom Upstream. Das mitgelieferte Access-Log-Format hält die Query aus dem Log. Für Rückmeldungen genügen Zeit, Pfad ohne Query, Status und Close-Code.
+
+## Sitzungsablauf und HTTP
+
+Für die unveränderte JAR müssen JVM-Zeitzone und MariaDB-Verbindungszeitzone übereinstimmen. Der JDBC-Treiber übermittelt den Ablaufzeitpunkt als lokale Zeit, die Datenbank vergleicht ihn mit `NOW()`. Bei UTC-Datenbanksitzungen Java beispielsweise mit `java -Duser.timezone=UTC -jar proxmox-manager-backend.jar` starten. Eine bestehende Schul-Datenbank kann anders konfiguriert sein. Der separat getestete Patch speichert und liest den Zeitpunkt als Unix-Zeit.
+
+HTTP überträgt Passwort, Cookie, Konsolenticket und Bildschirminhalt unverschlüsselt. Firefox meldet deshalb das Passwortfeld. noVNC 1.7 prüft `window.isSecureContext` und meldet die LAN-HTTP-Origin. Klassische VNC-Passwortauthentifizierung verwendet die mitgelieferte DES-Implementierung. Andere Verfahren, etwa RSA-AES mit `crypto.subtle`, benötigen einen sicheren Kontext. Im lokalen Firefox-Test mit unsicherer HTTP-Origin, Apache, der unveränderten Java-Integration und einer simulierten QEMU-Konsole gelangen Passwortprüfung, RFB-Verbindung und reguläres Schliessen. Die Browsermeldungen bleiben sichtbar. Der geteilte Java-HTTP-Client verwendet für REST und WebSocket einen TrustManager, der Proxmox-Zertifikatsketten akzeptiert, unabhängig von der gegenteiligen Angabe im Backend-README.
+
+## Tests wiederholen und zurückrollen
+
+Im Repository auf `integration` laufen `npm ci`, `npm test`, `npm run lint`, `npx tsc --noEmit` und `npm run build`. Java benötigt JDK 25 und Maven 3.9+. `mvn -f backend/pom.xml package` führt die Backend-Suite aus. Für die vier MariaDB-Tests braucht Testcontainers eine erreichbare Docker-kompatible Laufzeit. `integration-tests/run-console-test.sh` führt den zusätzlichen Transporttest in einer temporären Quellkopie aus.
+
+Zum Zurückrollen den neuen Java-Prozess kontrolliert beenden, gesicherte JAR, Bind-Adresse, Port, Webroot und VirtualHost gemeinsam wiederherstellen, Apache-Konfiguration prüfen und die bisherigen Dienste starten.

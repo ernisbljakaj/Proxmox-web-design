@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import RFB from '@novnc/novnc'
+import type RFB from '@novnc/novnc'
 import { ArrowLeft, Monitor, X } from 'lucide-react'
 import { api, demoMode, websocketUrl, type Vm } from './api'
 
@@ -16,13 +16,15 @@ export default function Console({ vm, onClose, onUnauthorized }: Props) {
     let rfb: RFB | undefined
     async function connect() {
       try {
+        const { default: Client } = await import('@novnc/novnc')
+        if (disposed) return
         const ticket = await api.console(vm.vmid)
         if (disposed || !screen.current) return
-        rfb = new RFB(screen.current, websocketUrl(ticket.wsUrl), { credentials: { password: ticket.password } })
+        rfb = new Client(screen.current, websocketUrl(ticket.wsUrl), { credentials: { password: ticket.password } })
         rfb.scaleViewport = true
         rfb.resizeSession = false
         rfb.addEventListener('connect', () => { if (!disposed) setState('connected') })
-        rfb.addEventListener('disconnect', () => { if (!disposed) { setState('error'); setError('Konsolenverbindung getrennt.') } })
+        rfb.addEventListener('disconnect', () => { if (!disposed) { setState('error'); setError(previous => previous || 'Konsolenverbindung getrennt.') } })
         rfb.addEventListener('securityfailure', () => { if (!disposed) { setState('error'); setError('VNC-Authentifizierung fehlgeschlagen.') } })
       } catch (cause) {
         if (disposed) return

@@ -2,7 +2,7 @@
 
 Das Frontend verwendet die Cookie-Session des Java-Backends. Ohne Backend zeigt es keine VMs an. Ein Demo-Modus ist ausdrücklich aktivierbar und klar markiert; Backend-Fehler schalten ihn nicht ein.
 
-Für die Bereitstellung unter Apache auf HTTP-Port 80 in der geschützten Testumgebung gibt es eine [separate Anleitung](deployment/DEPLOYMENT.md) und eine [VirtualHost-Vorlage](deployment/apache/virtudesk.conf.template). Auf dem Zielserver werden nur der gebaute `dist/`-Ordner und Apache benötigt; Node.js und npm werden dort nicht gebraucht. Der Produktions-Build deaktiviert den Demo-Modus stets.
+Das Schul-Paket stellt die Oberfläche unter `http://10.5.60.104:8080/` über Apache bereit. Java 25 lauscht auf demselben Server auf `127.0.0.1:8081` und bedient REST und WebSocket. Die [Deployment-Anleitung](deployment/DEPLOYMENT.md) beschreibt Installation, Start und Abnahme.
 
 ## Lokal starten
 

@@ -1,0 +1,181 @@
+--- a/backend/src/main/java/com/proxmox/manager/websocket/VncWebSocketProxy.java
++++ b/backend/src/main/java/com/proxmox/manager/websocket/VncWebSocketProxy.java
+@@ -4,7 +4,7 @@
+ import com.proxmox.manager.model.Principal;
+ import com.proxmox.manager.proxmox.ProxmoxAuthProvider;
+ import com.proxmox.manager.proxmox.ProxmoxConsoleClient;
+-import com.proxmox.manager.proxmox.ProxmoxCredentials;
++import org.eclipse.jetty.websocket.api.Callback;
+ import com.proxmox.manager.util.Validation;
+ import io.javalin.websocket.WsBinaryMessageContext;
+ import io.javalin.websocket.WsCloseContext;
+@@ -59,14 +59,18 @@
+             ProxySession session = new ProxySession(ctx);
+             ctx.attribute("proxy", session);
+             ctx.enableAutomaticPings();
+-            WebSocket upstream = http.newWebSocketBuilder()
++            http.newWebSocketBuilder()
+                     .header("Authorization", ProxmoxAuthProvider.header(p.creds()))
+                     .connectTimeout(cfg.proxmoxConnectTimeout())
+                     .buildAsync(URI.create(url), session)
+                     .join();
+-            session.upstream = upstream;
+         } catch (Exception e) {
+-            log.warn("Console upgrade failed: {}", e.getMessage());
++            Throwable cause = e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
++            if (cause instanceof java.net.http.WebSocketHandshakeException handshake) {
++                log.warn("Console upstream upgrade refused: HTTP {}", handshake.getResponse().statusCode());
++            } else {
++                log.warn("Console setup failed: {}", cause.getClass().getSimpleName());
++            }
+             ctx.closeSession(1011, "Console setup failed");
+         }
+     }
+@@ -98,23 +102,10 @@
+         ctx.closeSession(1011, "Console error");
+     }
+ 
+-    /** Per-connection state; also the upstream WebSocket listener. */
+-    /** Per-connection state; also the upstream WebSocket listener. */
++    /** Receive one upstream fragment at a time. Resume after Jetty completes each write. */
+     static final class ProxySession implements WebSocket.Listener {
+         private final WsContext frontend;
+-        private final Logger log = LoggerFactory.getLogger(ProxySession.class);
+-        volatile WebSocket upstream;
+-
+-        // 1. Semaphore ensures strictly sequential upstream sends without unbounded CompletableFuture chaining
+-        private final Semaphore upstreamSendLock = new Semaphore(1);
+-
+-        // 2. Dedicated single-thread executor serializes frontend sends, preventing I/O thread blocking
+-        //    while preserving the strict message order required by the RFB (VNC) protocol.
+-        private final ExecutorService frontendSendExecutor = Executors.newSingleThreadExecutor(r -> {
+-            Thread t = new Thread(r, "vnc-frontend-send");
+-            t.setDaemon(true);
+-            return t;
+-        });
++        private volatile WebSocket upstream;
+ 
+         private final StringBuilder textBuf = new StringBuilder();
+         private final ByteArrayOutputStream binBuf = new ByteArrayOutputStream();
+@@ -125,8 +116,8 @@
+ 
+         @Override
+         public void onOpen(WebSocket webSocket) {
+-            // Requesting Long.MAX_VALUE is valid, but be aware of backpressure if the frontend is slow.
+-            webSocket.request(Long.MAX_VALUE);
++            upstream = webSocket;
++            webSocket.request(1);
+         }
+ 
+         @Override
+@@ -135,9 +126,11 @@
+             if (last) {
+                 String msg = textBuf.toString();
+                 textBuf.setLength(0);
+-                toFrontendText(msg);
+-            }
+-            return null; // Returning null is equivalent to a completed CompletionStage per JavaDoc
++                frontend.session.sendText(msg, nextFrame(webSocket));
++            } else {
++                webSocket.request(1);
++            }
++            return null;
+         }
+ 
+         @Override
+@@ -148,7 +141,9 @@
+             if (last) {
+                 byte[] full = binBuf.toByteArray();
+                 binBuf.reset();
+-                toFrontendBinary(full);
++                frontend.session.sendBinary(ByteBuffer.wrap(full), nextFrame(webSocket));
++            } else {
++                webSocket.request(1);
+             }
+             return null;
+         }
+@@ -166,24 +161,10 @@
+             safeCloseFrontend(1011, "Upstream error");
+         }
+ 
+-        private void toFrontendText(String msg) {
+-            // Offloaded to prevent blocking the upstream HttpClient I/O thread
+-            frontendSendExecutor.execute(() -> {
+-                try {
+-                    frontend.send(msg);
+-                } catch (Exception e) {
+-                    log.debug("Frontend send failed (connection likely closed)", e);
+-                }
+-            });
+-        }
+-
+-        private void toFrontendBinary(byte[] b) {
+-            frontendSendExecutor.execute(() -> {
+-                try {
+-                    frontend.send(ByteBuffer.wrap(b));
+-                } catch (Exception e) {
+-                    log.debug("Frontend send failed (connection likely closed)", e);
+-                }
++        private Callback nextFrame(WebSocket webSocket) {
++            return Callback.from(() -> webSocket.request(1), error -> {
++                webSocket.abort();
++                safeCloseFrontend(1011, "Console write failed");
+             });
+         }
+ 
+@@ -195,40 +176,14 @@
+             }
+         }
+ 
+-        void toUpstreamText(String msg) {
++        synchronized void toUpstreamText(String msg) {
+             WebSocket u = upstream;
+-            if (u == null || u.isOutputClosed()) return;
+-
+-            try {
+-                upstreamSendLock.acquire();
+-                u.sendText(msg, true).whenComplete((ws, ex) -> {
+-                    if (ex != null) {
+-                        log.warn("Upstream text send failed", ex);
+-                    }
+-                    upstreamSendLock.release();
+-                });
+-            } catch (InterruptedException e) {
+-                Thread.currentThread().interrupt();
+-                log.warn("Upstream text send interrupted", e);
+-            }
+-        }
+-
+-        void toUpstreamBinary(byte[] b) {
++            if (u != null && !u.isOutputClosed()) u.sendText(msg, true).join();
++        }
++
++        synchronized void toUpstreamBinary(byte[] bytes) {
+             WebSocket u = upstream;
+-            if (u == null || u.isOutputClosed()) return;
+-
+-            try {
+-                upstreamSendLock.acquire();
+-                u.sendBinary(ByteBuffer.wrap(b), true).whenComplete((ws, ex) -> {
+-                    if (ex != null) {
+-                        log.warn("Upstream binary send failed", ex);
+-                    }
+-                    upstreamSendLock.release();
+-                });
+-            } catch (InterruptedException e) {
+-                Thread.currentThread().interrupt();
+-                log.warn("Upstream binary send interrupted", e);
+-            }
++            if (u != null && !u.isOutputClosed()) u.sendBinary(ByteBuffer.wrap(bytes), true).join();
+         }
+ 
+         void closeUpstream() {
+@@ -240,8 +195,6 @@
+                     u.abort();
+                 }
+             }
+-            // Clean up the executor to prevent thread leaks on session termination
+-            frontendSendExecutor.shutdownNow();
+         }
+     }
+ }

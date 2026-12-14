@@ -28,11 +28,31 @@ export default function App() {
   const [busyVm, setBusyVm] = useState<number | null>(null);
   const generation = useRef(0);
 
-  const unauthorized = useCallback(() => { generation.current++; setUser(null); setSelected(null); setMachines([]); setError(''); setNotice(''); setConfirmAction(null); setBusyVm(null) }, [])
+  const pendingList = useRef<Promise<Vm[]> | null>(null)
+  const actionPending = useRef(false)
+
+  const unauthorized = useCallback(() => {
+    generation.current++
+    pendingList.current = null
+    actionPending.current = false
+    setLoading(false)
+    setUser(null)
+    setSelected(null)
+    setMachines([])
+    setError('')
+    setNotice('')
+    setConfirmAction(null)
+    setBusyVm(null)
+  }, [])
 
   useEffect(() => {
     let active = true
-    api.me().then(value => { if (active) setUser(value) })
+    async function restore() {
+      if (!active) return
+      const value = await api.me()
+      if (active) setUser(value)
+    }
+    Promise.resolve().then(restore)
       .catch(cause => { if (active && !(cause instanceof ApiError && cause.status === 401)) setError(cause instanceof Error ? cause.message : 'Sitzung konnte nicht geprüft werden.') })
       .finally(() => { if (active) setChecking(false) })
     return () => { active = false }
@@ -40,23 +60,33 @@ export default function App() {
 
   const loadVms = useCallback(async (silent = false) => {
     if (!silent) { setLoading(true); setError('') }
-    try { setMachines(await api.vms()) }
+    const currentGeneration = generation.current
+    const pending = pendingList.current ??= api.vms()
+    try {
+      const result = await pending
+      if (currentGeneration === generation.current) setMachines(result)
+    }
     catch (cause) {
+      if (currentGeneration !== generation.current) return
       if (cause instanceof ApiError && cause.status === 401) { unauthorized(); return }
       if (!silent) setMachines([])
       setError(cause instanceof Error ? cause.message : 'VMs konnten nicht geladen werden.')
-    } finally { if (!silent) setLoading(false) }
+    } finally {
+      if (pendingList.current === pending) pendingList.current = null
+      if (!silent && currentGeneration === generation.current) setLoading(false)
+    }
   }, [unauthorized])
 
   useEffect(() => {
     if (!user) return
     void loadVms()
-    const timer = window.setInterval(() => { if (document.visibilityState === 'visible' && busyVm === null) void loadVms(true) }, 15000)
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible' && !actionPending.current && !pendingList.current) void loadVms(true) }, 15000)
     return () => window.clearInterval(timer)
-  }, [user, loadVms, busyVm])
+  }, [user, loadVms])
 
   async function runAction() {
-    if (!confirmAction || busyVm !== null) return
+    if (!confirmAction || actionPending.current) return
+    actionPending.current = true
     const { vm, action } = confirmAction
     const currentGeneration = generation.current
     setConfirmAction(null); setBusyVm(vm.vmid); setError(''); setNotice('')
@@ -80,7 +110,11 @@ export default function App() {
       if (cause instanceof ApiError && cause.status === 401) { unauthorized(); return }
       setError(cause instanceof Error ? cause.message : 'Die VM-Aktion ist fehlgeschlagen.')
     } finally {
-      if (currentGeneration === generation.current) { await loadVms(true); setBusyVm(null) }
+      if (currentGeneration === generation.current && pendingList.current) {
+        await pendingList.current.catch(() => {}) // loadVms handles this request's error.
+      }
+      if (currentGeneration === generation.current) await loadVms(true)
+      if (currentGeneration === generation.current) { actionPending.current = false; setBusyVm(null) }
     }
   }
 
@@ -102,7 +136,7 @@ export default function App() {
       `${vm.name || ''} ${vm.vmid} ${vm.node}`
         .toLowerCase()
         .includes(query.toLowerCase()) &&
-      (status === "all" || (status === "running") === (vm.status === 'running')),
+      (status === "all" || status === vm.status),
   );
   if (checking) return <div className="session-loading" role="status">Sitzung wird geprüft …</div>
   if (!user) return <><Login onLogin={login} demo={demoMode} />{error && <p className="startup-error" role="alert">{error}</p>}</>

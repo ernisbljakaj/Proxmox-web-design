@@ -1,4 +1,4 @@
-# API-Vertrag – Backend `origin/Backend-Proxmox-Website` (`ebc3044`)
+# API-Vertrag – Backend `origin/Backend-Proxmox-Website` (`04fd41519d6f3b607e093c97a84a2567ca71cb63`)
 
 Die Angaben basieren auf den tatsächlich registrierten Routen in `backend/src/main/java/com/proxmox/manager/Main.java` und den Controllern. Das Frontend verwendet aktuell Auth, VM-Liste, Lifecycle, Task-Status und Konsole.
 
@@ -18,7 +18,7 @@ Die Angaben basieren auf den tatsächlich registrierten Routen in `backend/src/m
 
 Alle VM-Routen prüfen die Session und benutzen den zum angemeldeten Benutzer hinterlegten Proxmox-Token. VM-ID-Routen lösen den Node über die mit diesem Token sichtbare Cluster-Liste auf; unsichtbare VMs ergeben 404. Die VM-Aktionsrouten haben **keine zusätzliche Rollenprüfung** im Backend. Proxmox muss jede Aktion anhand der Rechte dieses Tokens serverseitig erlauben oder mit 403 ablehnen. Die Oberfläche kann verfügbare Aktionen nur nach VM-Status anzeigen, nicht nach Tokenrechten. Ein durchgängig abgesicherter Schreibrechte-Nachweis braucht einen passenden Proxmox-Testtoken und eine Prüfung gegen eine Testumgebung.
 
-Der neue Backend-Stand verwendet JNA/`libcrypt` zur Passwortprüfung (README nennt yescrypt). Die TLS-Änderung in `Main.java` akzeptiert derzeit sämtliche Zertifikate der Proxmox-REST-Verbindung; das ist vor einem produktiven Einsatz mit dem Backend-Eigentümer zu klären. `backend/` ist eine unveränderte Kopie seines Quellstands.
+Der neue Backend-Stand verwendet JNA/`libcrypt` zur Passwortprüfung (README nennt yescrypt). Die TLS-Änderung in `Main.java` akzeptiert derzeit sämtliche Zertifikate der Proxmox-REST- und WebSocket-Verbindungen; das ist vor einem produktiven Einsatz mit dem Backend-Eigentümer zu klären. `backend/` ist eine unveränderte Kopie seines Quellstands.
 
 ---
 
@@ -105,7 +105,7 @@ No body. → `{ vmid, action, upid }`. Poll the upid (Tasks section).
 
 ### Update config — `PUT /api/proxmox/vms/{vmid}/config` → 200 (sync)
 Body = flat key/value map. Only allowlisted keys accepted (unknown → 422). Allowed: `name, memory, cores, sockets, boot, onboot, description, tags, agent, balloon, cpu, vga, scsihw, ostype, tablet, kvm, acpi, numa, localtime, protection, machine, hotplug, cpuunits, cpulimit, vcpus, shares, watchdog, smbios1, hugepages, freeze` + patterned `net\d+, ipconfig\d+, scsi\d+, sata\d+, ide\d+, virtio\d+, efidisk\d+, tpmstate\d+, rng\d+, audio\d+, usb\d+, serial\d+, parallel\d+`. Scalar values only.  
-→ `{ updated: true }`
+→ Upstream-Daten oder bei leerem Ergebnis `{ updated: true }`
 
 ### Resize — `PUT /api/proxmox/vms/{vmid}/resize` → 200 (sync)
 ```json
@@ -131,7 +131,7 @@ Every async op returns a `upid`. The **node is the 2nd colon-separated segment**
 | GET | `/api/proxmox/nodes/{node}/tasks/{upid}/status` | `{ status: "running"\|"stopped", exitstatus: "OK"\|"ERROR: …", upid, node, type, id, user, starttime, … }` |
 | GET | `/api/proxmox/nodes/{node}/tasks/{upid}/log?start=0&limit=50` | `[{ n, t }, …]` (line number + text). Paginate with `start` |
 
-Poll status every ~1.5 s until `status === "stopped"`, then check `exitstatus === "OK"`. Das Frontend beendet sein Polling nach 90 s mit einem Hinweis und lädt die VM-Liste neu; diese wird zusätzlich alle 15 s aktualisiert, solange der Tab sichtbar ist.
+Poll status every ~1.5 s until `status === "stopped"`, then check `exitstatus === "OK"`. Das Frontend beendet sein Polling nach 60 Statusabfragen mit je 1,5 s Wartezeit zuzüglich Antwortzeiten mit einem Hinweis und lädt die VM-Liste neu; diese wird zusätzlich alle 15 s aktualisiert, solange der Tab sichtbar ist.
 
 ---
 
@@ -151,18 +151,20 @@ Poll status every ~1.5 s until `status === "stopped"`, then check `exitstatus ==
 ```
 
 ### Step 2 — open WebSocket at `wsUrl`
-Build absolute: `(protocol==='https:'?'wss':'ws') + '://' + host + data.wsUrl`. Cookie sent automatically. **Open within ~10 s** of step 1.
+Build absolute: `(protocol==='https:'?'wss':'ws') + '://' + host + data.wsUrl`. Der Browser sendet das Host-Cookie `PM_SESSION` (Path=/, HttpOnly, SameSite=Lax, über HTTP ohne Secure). Java prüft es im `wsBeforeUpgrade`. Die gelieferte URL ist bereits für den Browser kodiert. Javalin liest den dekodierten Query-Wert. Java kodiert ihn für den zweiten Hop als `vncticket` neu und setzt `Authorization: PVEAPIToken=…`.
+
+**Sofort verbinden.** Der Proxmox-QEMU-Worker wartet versionsabhängig etwa zehn Sekunden auf eine Verbindung. Im JSON fehlt eine Ablaufzeit. Dieses Verbindungsfenster unterscheidet sich von der Signaturgültigkeit des Tickets und der Laufzeit der VirtuDesk-Session. Pro Öffnen wird ein frisches Ticket angefordert. Port 5900 ist gültig und Teil der Query. Der Browser verbindet sich zum HTTP-Port der Oberfläche. [Proxmox QEMU-Implementierung](https://github.com/proxmox/qemu-server/blob/master/src/PVE/API2/Qemu.pm)
 
 The socket carries raw binary RFB. Feed to noVNC:
 ```js
-import RFB from '@novnc/novnc/core/rfb.js';
+const { default: RFB } = await import('@novnc/novnc');
 const rfb = new RFB(container, wsAbsoluteUrl, {
   credentials: { password: data.password }
 });
 rfb.scaleViewport = true;
 ```
 - Unauthenticated → HTTP 401 before upgrade
-- Failure → WS close 1011
+- Nach einem erfolgreichen Upgrade schliesst ein fehlender Principal mit 1008. Fehler bei Parametern oder beim Upstream-Aufbau schliessen mit 1011. Spätere Upstream-Close-Codes können weitergereicht werden.
 - Sanity check: first bytes = `RFB 003.008\n`
 - `password` is the VNC auth credential. `ticket` is opaque. Neither is an API token.
 

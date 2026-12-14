@@ -4,8 +4,9 @@
 # Nur für die geschützte Testumgebung: HTTP transportiert Passwörter und
 # Session-Cookies ohne Verschlüsselung.
 
-<VirtualHost *:80>
-    ServerName virtudesktest.example.org
+# Listen 8080 einmal global konfigurieren (Debian: ports.conf).
+<VirtualHost *:8080>
+    ServerName 10.5.60.104
     DocumentRoot /var/www/virtudesk/
 
     ProxyRequests Off
@@ -14,8 +15,8 @@
 
     # Eine Origin für Browser, Cookie und noVNC. mod_proxy_http übernimmt
     # normale HTTP-Anfragen und WebSocket-Upgrades auf demselben /api-Pfad.
-    ProxyPass        "/api/" "http://10.5.60.104:8080/api/" upgrade=websocket timeout=3600
-    ProxyPassReverse "/api/" "http://10.5.60.104:8080/api/"
+    ProxyPass        "/api/" "http://127.0.0.1:8081/api/" upgrade=websocket timeout=3600
+    ProxyPassReverse "/api/" "http://127.0.0.1:8081/api/"
 
     <Location "/api/">
         Header always set Cache-Control "no-store"
@@ -24,17 +25,17 @@
     </Location>
 
     <Directory "/var/www/virtudesk/">
-        Options -Indexes
+        Options -Indexes +FollowSymLinks
         AllowOverride None
         Require all granted
-    </Directory>
 
-    RewriteEngine On
-    # API-Aufrufe dürfen niemals index.html als Antwort erhalten.
-    RewriteCond %{REQUEST_URI} !^/api(?:/|$)
-    RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteCond %{REQUEST_FILENAME} !-d
-    RewriteRule ^ /index.html [END]
+        RewriteEngine On
+        # Im Directory-Kontext ist REQUEST_FILENAME der lokale Dateipfad.
+        RewriteCond %{REQUEST_URI} !^/api(?:/|$)
+        RewriteCond %{REQUEST_FILENAME} !-f
+        RewriteCond %{REQUEST_FILENAME} !-d
+        RewriteRule ^ /index.html [END]
+    </Directory>
 
     ErrorLog ${APACHE_LOG_DIR}/virtudesk-error.log
     # %U enthält nur den Pfad. %r oder %q würden das kurzlebige VNC-Ticket

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { User, Vm } from './api'
 
 const mocked = vi.hoisted(() => ({
@@ -12,6 +12,7 @@ vi.mock('./api', async importOriginal => {
 })
 vi.mock('./Console', () => ({ default: () => <div>Mock-Konsole</div> }))
 
+import { StrictMode } from 'react'
 import App from './App'
 import { ApiError } from './api'
 
@@ -24,8 +25,9 @@ afterEach(cleanup)
 describe('gemeinsame Anwendung', () => {
   it('zeigt nach erfolgreicher Session-Prüfung die VMs des Backends', async () => {
     mocked.me.mockResolvedValue(user)
-    render(<App />)
+    render(<StrictMode><App /></StrictMode>)
     expect(await screen.findByText('Test-VM')).toBeTruthy()
+    expect(mocked.me).toHaveBeenCalledOnce()
     expect(mocked.vms).toHaveBeenCalledOnce()
     expect(screen.queryByText('DEMO-MODUS')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /VM öffnen/ }))
@@ -62,6 +64,7 @@ describe('gemeinsame Anwendung', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Bestätigen' }))
     await waitFor(() => expect(mocked.vmAction).toHaveBeenCalledWith(104, 'shutdown'))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Starten' })).toBeTruthy())
+    expect(mocked.vms).toHaveBeenCalledTimes(2)
     expect(mocked.taskStatus).toHaveBeenCalledWith('UPID:pve1:test')
   })
 
@@ -75,4 +78,32 @@ describe('gemeinsame Anwendung', () => {
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('Keine Berechtigung'))
     expect(mocked.taskStatus).not.toHaveBeenCalled()
   })
+})
+
+it('meldet den Benutzer ab und entfernt die VM-Liste', async () => {
+  mocked.me.mockResolvedValue(user)
+  render(<App />)
+  await screen.findByText('Test-VM')
+  fireEvent.click(screen.getByRole('button', { name: 'Abmelden' }))
+  await screen.findByRole('button', { name: 'Anmelden' })
+  expect(mocked.logout).toHaveBeenCalledOnce()
+  expect(screen.queryByText('Test-VM')).toBeNull()
+})
+
+
+it('wartet bei langsamer VM-Liste und übernimmt beim Polling den neuen Status', async () => {
+  mocked.me.mockResolvedValue(user)
+  let resolve!: (value: Vm[]) => void
+  mocked.vms.mockReturnValueOnce(new Promise(done => { resolve = done }))
+  vi.useFakeTimers()
+  try {
+    render(<App />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(30000) })
+    expect(mocked.vms).toHaveBeenCalledOnce()
+    await act(async () => { resolve(vms) })
+    mocked.vms.mockResolvedValue([{ ...vms[0], status: 'stopped' }])
+    await act(async () => { await vi.advanceTimersByTimeAsync(15000) })
+    expect(screen.getByRole('button', { name: 'Starten' })).toBeTruthy()
+  } finally { vi.useRealTimers() }
 })

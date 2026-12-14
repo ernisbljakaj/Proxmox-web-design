@@ -1,0 +1,40 @@
+--- a/backend/src/main/java/com/proxmox/manager/repository/SessionRepository.java
++++ b/backend/src/main/java/com/proxmox/manager/repository/SessionRepository.java
+@@ -14,10 +14,10 @@
+     public void insert(long userId, String sessionHash, Instant expiresAt) {
+         try (Connection c = ds.getConnection();
+              PreparedStatement ps = c.prepareStatement(
+-                     "INSERT INTO sessions(user_id,session_hash,expires_at) VALUES(?,?,?)")) {
++                     "INSERT INTO sessions(user_id,session_hash,expires_at) VALUES(?,?,FROM_UNIXTIME(?))")) {
+             ps.setLong(1, userId);
+             ps.setString(2, sessionHash);
+-            ps.setTimestamp(3, Timestamp.from(expiresAt));
++            ps.setLong(3, expiresAt.getEpochSecond());
+             ps.executeUpdate();
+         } catch (SQLException e) { throw UserRepository.db(e); }
+     }
+@@ -25,12 +25,12 @@
+     public Optional<SessionData> findValidByHash(String hash) {
+         try (Connection c = ds.getConnection();
+              PreparedStatement ps = c.prepareStatement(
+-                     "SELECT id,user_id,expires_at FROM sessions WHERE session_hash=? AND expires_at > NOW()")) {
++                     "SELECT id,user_id,UNIX_TIMESTAMP(expires_at) AS expiry_epoch FROM sessions WHERE session_hash=? AND expires_at > NOW()")) {
+             ps.setString(1, hash);
+             try (ResultSet rs = ps.executeQuery()) {
+                 if (!rs.next()) return Optional.empty();
+                 return Optional.of(new SessionData(rs.getLong("id"), rs.getLong("user_id"),
+-                        rs.getTimestamp("expires_at").toInstant()));
++                        Instant.ofEpochSecond(rs.getLong("expiry_epoch"))));
+             }
+         } catch (SQLException e) { throw UserRepository.db(e); }
+     }
+--- a/backend/src/test/java/com/proxmox/manager/DatabaseIntegrationTest.java
++++ b/backend/src/test/java/com/proxmox/manager/DatabaseIntegrationTest.java
+@@ -70,6 +70,7 @@
+         hc.setJdbcUrl("jdbc:mariadb://127.0.0.1:1/none");
+         hc.setUsername("x"); hc.setPassword("x");
+         hc.setConnectionTimeout(500);
++        hc.setInitializationFailTimeout(-1);
+         hc.setMaximumPoolSize(1);
+         try (HikariDataSource ds = new HikariDataSource(hc)) {
+             assertThrows(ApiException.class, () -> new UserRepository(ds).findByUsername("x"));
